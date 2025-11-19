@@ -53,10 +53,11 @@ public abstract class MountHeldItem extends Mount implements UnmovableItemProvid
         getOwner().removeCosmetic(Category.MOUNTS, true);
         ItemStack current = getPlayer().getInventory().getItem(slot);
         if (current != null && current.getType() != Material.AIR) {
-            MessageManager.send(getPlayer(), "Must-Remove.Mounts",
+            getPlayer().getInventory().setItem(slot, null);
+            /*MessageManager.send(getPlayer(), "Must-Remove.Mounts",
                     Placeholder.unparsed("slot", String.valueOf(slot + 1))
             );
-            return false;
+            return false;*/
         }
         getPlayer().getInventory().setItem(slot, heldItem);
         getPlayer().getInventory().setHeldItemSlot(slot);

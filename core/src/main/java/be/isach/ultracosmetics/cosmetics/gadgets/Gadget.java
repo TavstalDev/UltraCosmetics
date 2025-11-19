@@ -91,10 +91,11 @@ public abstract class Gadget extends Cosmetic<GadgetType> implements UnmovableIt
         getOwner().removeCosmetic(Category.GADGETS, true);
         ItemStack current = getPlayer().getInventory().getItem(slot);
         if (current != null && current.getType() != Material.AIR) {
-            MessageManager.send(getPlayer(), "Must-Remove.Gadgets",
+            getPlayer().getInventory().setItem(slot, null);
+            /*MessageManager.send(getPlayer(), "Must-Remove.Gadgets",
                     Placeholder.unparsed("slot", String.valueOf(slot + 1))
             );
-            return false;
+            return false;*/
         }
 
         equipItem();
