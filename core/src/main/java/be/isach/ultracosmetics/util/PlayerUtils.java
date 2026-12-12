@@ -1,16 +1,13 @@
 package be.isach.ultracosmetics.util;
 
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.util.Vector;
 
 import java.util.ListIterator;
 import java.util.function.Predicate;
 
-/**
- * Created by Sacha on 17/10/15.
- */
 public class PlayerUtils {
 
     public static Vector getHorizontalDirection(Player player, double mult) {
@@ -28,11 +25,22 @@ public class PlayerUtils {
      * @param matchFunc A function that returns true if the item should be removed.
      */
     public static void removeItems(Player player, Predicate<ItemStack> matchFunc) {
-        PlayerInventory inv = player.getInventory();
+        removeItems(player.getInventory(), matchFunc);
+    }
+
+    /**
+     * Removes items from an inventory based on a Predicate.
+     *
+     * @param inv       The inventory to remove the item from.
+     * @param matchFunc A function that returns true if the item should be removed.
+     */
+    public static void removeItems(Inventory inv, Predicate<ItemStack> matchFunc) {
         ListIterator<ItemStack> iter = inv.iterator();
         while (iter.hasNext()) {
             ItemStack stack = iter.next();
-            if (stack == null) continue;
+            if (stack == null) {
+                continue;
+            }
             if (matchFunc.test(stack)) {
                 // iter.remove() will not work here
                 inv.clear(iter.previousIndex());

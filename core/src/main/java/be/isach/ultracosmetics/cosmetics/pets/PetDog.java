@@ -8,12 +8,6 @@ import org.bukkit.entity.Wolf;
 
 import java.util.Locale;
 
-/**
- * Represents an instance of a dog pet summoned by a player.
- *
- * @author iSach
- * @since 08-12-2015
- */
 public class PetDog extends Pet {
     private boolean fixedColor = false;
 
@@ -30,12 +24,15 @@ public class PetDog extends Pet {
     }
 
     @Override
-    public boolean customize(String customization) {
+    protected boolean customize(String customization) {
         String[] parts = customization.split(":", 2);
         Wolf wolf = (Wolf) entity;
         fixedColor = enumCustomize(DyeColor.class, parts[0], wolf::setCollarColor);
         if (fixedColor && parts.length > 1) {
-            fixedColor = oldEnumCustomize(Wolf.Variant.class, parts[1].toUpperCase(Locale.ROOT), wolf::setVariant);
+            try {
+                fixedColor = oldEnumCustomize(Wolf.Variant.class, parts[1].toUpperCase(Locale.ROOT), wolf::setVariant);
+            } catch (NoClassDefFoundError ignored) {
+            }
         }
         return fixedColor;
     }

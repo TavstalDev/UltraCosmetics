@@ -8,15 +8,8 @@ import org.bukkit.util.Vector;
 
 import java.awt.Color;
 
-/**
- * Represents an instance of blood helix particles summoned by a player.
- *
- * @author iSach
- * @since 08-12-2015
- */
 public class ParticleEffectBloodHelix extends ParticleEffect {
-
-    double i = 0;
+    private double i = 0;
 
     public ParticleEffectBloodHelix(UltraPlayer owner, ParticleEffectType type, UltraCosmetics ultraCosmetics) {
         super(owner, type, ultraCosmetics);

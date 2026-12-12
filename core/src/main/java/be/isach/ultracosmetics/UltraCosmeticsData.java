@@ -6,19 +6,9 @@ import be.isach.ultracosmetics.util.SmartLogger;
 import be.isach.ultracosmetics.util.SmartLogger.LogLevel;
 import be.isach.ultracosmetics.version.ServerVersion;
 import be.isach.ultracosmetics.version.VersionManager;
-import me.gamercoder215.mobchip.abstraction.ChipUtil;
-import org.bukkit.Bukkit;
+import com.cryptomorin.xseries.reflection.XReflection;
+import me.gamercoder215.mobchip.abstraction.ChipUtilFactory;
 
-import java.lang.reflect.Method;
-
-import static be.isach.ultracosmetics.version.ServerVersion.isMobchipEdgeCase;
-
-/**
- * This class is only for cleaning main class a bit.
- *
- * @author iSach
- * @since 08-05-2016
- */
 public class UltraCosmeticsData {
 
     private static UltraCosmeticsData instance;
@@ -123,7 +113,8 @@ public class UltraCosmeticsData {
 
     protected boolean initModule() {
         SmartLogger logger = ultraCosmetics.getSmartLogger();
-        logger.write("Initializing module " + serverVersion + " (expected version: " + serverVersion.getName() + ")");
+        logger.write(
+                "Initializing module " + serverVersion + " (expected version: " + serverVersion.canonicalName() + ")");
 
         // If NMS is force enabled and we don't know what version we're on, don't use strict version checking.
         boolean isNmsDowngrade = false;
@@ -132,10 +123,23 @@ public class UltraCosmeticsData {
             // If we're forcing NMS and we don't know the version, assume we're on the latest version.
             serverVersion = ServerVersion.latest();
         }
+
+        int major;
+        int minor;
+        if (XReflection.MAJOR_NUMBER == 1) {
+            major = XReflection.MINOR_NUMBER;
+            minor = XReflection.PATCH_NUMBER;
+        } else {
+            major = XReflection.MAJOR_NUMBER;
+            minor = XReflection.MINOR_NUMBER;
+        }
+
         if (useNMS.equalsIgnoreCase("no")) {
             logger.write("NMS support has been disabled in the config, will run without it.");
-        } else if (isNmsDowngrade || (serverVersion.isNmsSupported() && ServerVersion.getMinecraftVersion().equals(serverVersion.getName()))) {
-            if (startNMS()) return true;
+        } else if (isNmsDowngrade || serverVersion.isNmsSupportedOn(major, minor)) {
+            if (startNMS()) {
+                return true;
+            }
         } else {
             logger.write("Loading NMS-less mode...");
         }
@@ -156,42 +160,12 @@ public class UltraCosmeticsData {
      */
     protected boolean startNMS() {
         SmartLogger logger = ultraCosmetics.getSmartLogger();
-        if (!checkMappingsVersion(serverVersion)) {
-            ultraCosmetics.addProblem(Problem.BAD_MAPPINGS_VERSION);
-            if (useNMS.equalsIgnoreCase("force")) {
-                logger.write(LogLevel.WARNING, "Server internals seem to have changed since this build was created,");
-                logger.write(LogLevel.WARNING, "but you have chosen to override version checking!");
-            } else {
-                logger.write(LogLevel.WARNING, "Server internals have changed since this build was created, so");
-                logger.write(LogLevel.WARNING, "NMS support will be disabled. If you're sure you know what you're doing,");
-                logger.write(LogLevel.WARNING, "you can override this in the config.");
-                return false;
-            }
-        }
 
         try {
             versionManager = new VersionManager(serverVersion, true);
         } catch (ReflectiveOperationException | NoClassDefFoundError e) {
-            if (e instanceof NoClassDefFoundError) {
-                StackTraceElement[] elements = ((NoClassDefFoundError) e).getStackTrace();
-                for (int i = 0; i < 5; i++) {
-                    if (elements[i].getClassName().startsWith("io.papermc.reflectionrewriter")) {
-                        String brand = Bukkit.getName();
-                        logger.write(LogLevel.WARNING, "This appears to be a version of " + brand + " that doesn't support remapping.");
-                        logger.write(LogLevel.WARNING, "Please check for " + brand + " updates. UC will try to continue in NMS-less mode.");
-                        ultraCosmetics.addProblem(Problem.NMS_LOAD_FAILURE);
-                        return false;
-                    }
-                }
-            }
             e.printStackTrace();
             logger.write(LogLevel.ERROR, "Couldn't find module for " + serverVersion + ", please report this issue.");
-            logger.write("UC will try to continue in NMS-less mode.");
-            ultraCosmetics.addProblem(Problem.NMS_LOAD_FAILURE);
-            return false;
-        }
-        if (!versionManager.getModule().enable()) {
-            logger.write(LogLevel.ERROR, "Failed to start NMS module, please report this issue.");
             logger.write("UC will try to continue in NMS-less mode.");
             ultraCosmetics.addProblem(Problem.NMS_LOAD_FAILURE);
             return false;
@@ -201,45 +175,27 @@ public class UltraCosmeticsData {
     }
 
     /**
+     * Attempt to parse the Minecraft version of the server into a ServerVersion.
+     *
+     * @return The parsed server version, or {@code ServerVersion.NEW} if it couldn't be determined.
+     */
+    private ServerVersion parseVersion() {
+        return ServerVersion.byId(XReflection.MAJOR_NUMBER == 1 ? XReflection.MINOR_NUMBER : XReflection.MAJOR_NUMBER);
+    }
+
+    /**
      * Checks to make sure UC is OK to run on this MC version
      *
      * @return the reason the check failed, or null if it succeeded.
      */
     protected Problem checkServerVersion() {
-        String version = ServerVersion.getMinecraftVersion();
-        String[] parts = version.split("\\.");
-        int majorVer = Integer.parseInt(parts[1]);
-        int minorVer = 0;
-        // If version has minor component, e.g. 1.8.8
-        if (parts.length > 2) {
-            minorVer = Integer.parseInt(parts[2]);
-        }
-        ServerVersion serverVersion = ServerVersion.byId(majorVer);
-        // If we don't know the server version, or if the server version is a
-        // newer revision of one we know, use NEW.
-        if (serverVersion == null || (serverVersion.getNMSRevision() > 0 && serverVersion.getMinorVer() < minorVer)) {
+        serverVersion = parseVersion();
+        // If we don't know the server version...
+        if (serverVersion == ServerVersion.NEW) {
             // Error message printed in onEnable so it's more visible
-            this.serverVersion = ServerVersion.NEW;
             return Problem.BAD_MC_VERSION;
         }
-        this.serverVersion = serverVersion;
         return null;
-    }
-
-    @SuppressWarnings("deprecation")
-    protected boolean checkMappingsVersion(ServerVersion version) {
-        if (version.getMappingsVersion() == null) return true;
-        String currentMappingsVersion;
-        Object magicNumbers = Bukkit.getUnsafe();
-        Class<?> magicNumbersClass = magicNumbers.getClass();
-        try {
-            Method mappingsVersionMethod = magicNumbersClass.getDeclaredMethod("getMappingsVersion");
-            currentMappingsVersion = (String) mappingsVersionMethod.invoke(magicNumbers);
-        } catch (ReflectiveOperationException ex) {
-            // Paper doesn't support this so we just hope for the best in that case
-            return true;
-        }
-        return currentMappingsVersion.equals(version.getMappingsVersion());
     }
 
     public boolean isMobChipAvailable() {
@@ -247,12 +203,12 @@ public class UltraCosmeticsData {
     }
 
     private boolean checkMobChipAvailable() {
-        if (isMobchipEdgeCase()) {
+        if (ServerVersion.isMobchipEdgeCase()) {
             return false;
         }
 
         try {
-            ChipUtil.getWrapper();
+            ChipUtilFactory.getChipUtil();
             return true;
         } catch (IllegalStateException | NoClassDefFoundError e) {
             // NoClassDefFoundError can happen if we're on paper without remapping
@@ -268,8 +224,11 @@ public class UltraCosmeticsData {
         this.placeHolderColor = SettingsManager.getConfig().getBoolean("Chat-Cosmetic-PlaceHolder-Color");
         this.ammoEnabled = SettingsManager.getConfig().getBoolean("Ammo-System-For-Gadgets.Enabled");
         this.cooldownInBar = SettingsManager.getConfig().getBoolean("Categories.Gadgets.Cooldown-In-ActionBar");
-        this.customCommandBackArrow = ultraCosmetics.getConfig().getBoolean("Categories.Back-To-Main-Menu-Custom-Command.Enabled");
-        this.customBackMenuCommand = ultraCosmetics.getConfig().getString("Categories.Back-To-Main-Menu-Custom-Command.Command").replace("/", "");
+        this.customCommandBackArrow =
+                ultraCosmetics.getConfig().getBoolean("Categories.Back-To-Main-Menu-Custom-Command.Enabled");
+        this.customBackMenuCommand =
+                ultraCosmetics.getConfig().getString("Categories.Back-To-Main-Menu-Custom-Command.Command")
+                        .replace("/", "");
         this.closeAfterSelect = ultraCosmetics.getConfig().getBoolean("Categories.Close-GUI-After-Select");
         this.cosmeticsProfilesEnabled = ultraCosmetics.getConfig().getBoolean("Auto-Equip-Cosmetics");
         this.language = SettingsManager.getConfig().getString("Language");
@@ -277,7 +236,9 @@ public class UltraCosmeticsData {
         this.cosmeticsAffectEntities = SettingsManager.getConfig().getBoolean("Cosmetics-Affect-Entities");
         this.useNMS = SettingsManager.getConfig().getString("Use-NMS", "auto");
         // I'm not sure why "no" is translated to "false", but this changes it back
-        if (useNMS.equalsIgnoreCase("false")) useNMS = "no";
+        if (useNMS.equalsIgnoreCase("false")) {
+            useNMS = "no";
+        }
     }
 
     public boolean isAmmoEnabled() {

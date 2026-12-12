@@ -3,9 +3,7 @@ package be.isach.ultracosmetics.util;
 import be.isach.ultracosmetics.UltraCosmeticsData;
 import be.isach.ultracosmetics.config.CustomConfiguration;
 import be.isach.ultracosmetics.config.MessageManager;
-import be.isach.ultracosmetics.config.SettingsManager;
 import be.isach.ultracosmetics.util.SmartLogger.LogLevel;
-import be.isach.ultracosmetics.version.ServerVersion;
 import com.cryptomorin.xseries.XAttribute;
 import com.cryptomorin.xseries.XItemStack;
 import com.cryptomorin.xseries.XMaterial;
@@ -13,15 +11,10 @@ import com.cryptomorin.xseries.XTag;
 import com.cryptomorin.xseries.profiles.builder.XSkull;
 import com.cryptomorin.xseries.profiles.objects.ProfileInputType;
 import com.cryptomorin.xseries.profiles.objects.Profileable;
+import com.cryptomorin.xseries.reflection.XReflection;
 import net.kyori.adventure.text.Component;
-import org.bukkit.Bukkit;
-import org.bukkit.Color;
-import org.bukkit.Location;
-import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
-import org.bukkit.Tag;
+import org.bukkit.*;
 import org.bukkit.attribute.AttributeModifier;
-import org.bukkit.block.BlockState;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Item;
@@ -30,10 +23,10 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.BlockStateMeta;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.LeatherArmorMeta;
 import org.bukkit.inventory.meta.SkullMeta;
+import org.bukkit.inventory.meta.components.UseCooldownComponent;
 import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.profile.PlayerProfile;
@@ -47,17 +40,16 @@ import java.util.List;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.function.BiConsumer;
 import java.util.function.Function;
 
-/**
- * Created by sacha on 03/08/15.
- */
 public class ItemFactory {
+    private static final NamespacedKey MARKER = new NamespacedKey(UltraCosmeticsData.get().getPlugin(), "marker");
     // for some reason I don't understand, there's no Tag or XTag for dyes
     private static final List<XMaterial> DYES = new ArrayList<>(16);
     private static final List<XMaterial> STAINED_GLASS = new ArrayList<>(16);
-    private static final FixedMetadataValue UNPICKABLE_META = new FixedMetadataValue(UltraCosmeticsData.get().getPlugin(), true);
+    private static final FixedMetadataValue UNPICKABLE_META =
+            new FixedMetadataValue(UltraCosmeticsData.get().getPlugin(), true);
+    private static final XItemStack.Deserializer deserializer;
 
     static {
         for (XMaterial mat : XMaterial.VALUES) {
@@ -67,6 +59,10 @@ public class ItemFactory {
                 STAINED_GLASS.add(mat);
             }
         }
+
+        Function<String, String> translator =
+                s -> MessageManager.toLegacy(MessageManager.getMiniMessage().deserialize(s));
+        deserializer = XItemStack.deserializer().withTranslator(translator);
     }
 
     private ItemFactory() {
@@ -92,7 +88,9 @@ public class ItemFactory {
         if (lore != null && lore.length > 0) {
             List<String> finalLore = meta.hasLore() ? meta.getLore() : new ArrayList<>();
             for (String s : lore) {
-                if (s == null) continue;
+                if (s == null) {
+                    continue;
+                }
                 for (String line : s.split("\n")) {
                     finalLore.add(line);
                 }
@@ -117,32 +115,58 @@ public class ItemFactory {
     }
 
     public static Item createUnpickableItemDirectional(XMaterial material, Player player, double scale) {
-        return spawnUnpickableItem(material.parseItem(), player.getEyeLocation(), player.getLocation().getDirection().multiply(scale));
+        return spawnUnpickableItem(material.parseItem(), player.getEyeLocation(),
+                player.getLocation().getDirection().multiply(scale));
     }
 
     public static Item createUnpickableItemVariance(XMaterial material, Location loc, Random random, double variance) {
-        return spawnUnpickableItem(material.parseItem(), loc, new Vector(random.nextDouble() - 0.5, random.nextDouble() / 2.0, random.nextDouble() - 0.5).multiply(variance));
+        return spawnUnpickableItem(material.parseItem(), loc,
+                new Vector(random.nextDouble() - 0.5, random.nextDouble() / 2.0, random.nextDouble() - 0.5).multiply(
+                        variance));
     }
 
     /**
-     * Apply a marker to an item to indicate it's managed by UC.
+     * Apply a marker to an item to indicate it's managed by UC. This is different than marking an item
+     * as "unpickable"; the player can have this item in their inventory, but usually only in a designated slot.
+     * The item should not be usable for anything else, e.g. right clicking or crafting.
      *
      * @param item The item to modify. It will be modified in-place.
      * @return {@code item}, for convenience
      */
     public static ItemStack applyCosmeticMarker(ItemStack item) {
         ItemMeta meta = item.getItemMeta();
-        // Do not cache this in a field, it doesn't exist on versions below 1.12
-        NamespacedKey marker = new NamespacedKey(UltraCosmeticsData.get().getPlugin(), "marker");
-        meta.getPersistentDataContainer().set(marker, PersistentDataType.BYTE, (byte) 1);
+        meta.getPersistentDataContainer().set(MARKER, PersistentDataType.BYTE, (byte) 1);
         item.setItemMeta(meta);
         return item;
     }
 
+    public static boolean isMarked(ItemStack item) {
+        return hasTag(item, MARKER);
+    }
+
+    /**
+     * Attempt to suppress the cooldown for the given item
+     *
+     * @param item The item to modify.
+     */
+    @SuppressWarnings("UnstableApiUsage")
+    public static void removeCooldown(ItemStack item) {
+        try {
+            ItemMeta meta = item.getItemMeta();
+            UseCooldownComponent cooldown = meta.getUseCooldown();
+            cooldown.setCooldownSeconds(0.01f);
+            meta.setUseCooldown(cooldown);
+            item.setItemMeta(meta);
+        } catch (NoSuchMethodError ignored) {
+        }
+    }
+
     public static ItemStack getItemStackFromConfig(String path) {
         XMaterial mat = getFromConfigInternal(path);
-        if (mat != null) return mat.parseItem();
-        return create(XMaterial.BEDROCK, "&cError parsing material", "&cFailed to parse material");
+        if (mat == null) {
+            return create(XMaterial.BEDROCK, "&cError parsing material", "&cFailed to parse material");
+        }
+        return mat.parseItem();
     }
 
     public static XMaterial getXMaterialFromConfig(String path) {
@@ -165,58 +189,30 @@ public class ItemFactory {
 
     private static XMaterial getFromConfigInternal(String path) {
         String fromConfig = UltraCosmeticsData.get().getPlugin().getConfig().getString(path);
-        if (fromConfig == null) return null;
+        if (fromConfig == null) {
+            return null;
+        }
         if (MathUtils.isInteger(fromConfig) || fromConfig.contains(":")) {
             if (!noticePrinted) {
-                UltraCosmeticsData.get().getPlugin().getSmartLogger().write(LogLevel.ERROR, "UltraCosmetics no longer supports numeric IDs, please replace it with a material name.");
+                UltraCosmeticsData.get().getPlugin().getSmartLogger().write(LogLevel.ERROR,
+                        "UltraCosmetics no longer supports numeric IDs, please replace it with a material name.");
                 noticePrinted = true;
             }
-            UltraCosmeticsData.get().getPlugin().getSmartLogger().write(LogLevel.ERROR, "Offending config path: " + path);
+            UltraCosmeticsData.get().getPlugin().getSmartLogger()
+                    .write(LogLevel.ERROR, "Offending config path: " + path);
             return null;
         }
         // null if not found
         return XMaterial.matchXMaterial(fromConfig).orElse(null);
     }
 
-    private static void migrateMenuItem(ConfigurationSection section) {
-        // Migrate item format to XItemStack
-        ConfigurationSection item = section.createSection("item");
-        BiConsumer<String, String> migrate = (before, after) -> {
-            item.set(after, section.get(before));
-            section.set(before, null);
-        };
-        migrate.accept("Type", "material");
-        migrate.accept("Displayname", "name");
-        migrate.accept("Lore", "lore");
-        migrate.accept("CustomModelData", "custom-model-data");
-    }
-
-    private static ItemStack createMenuItem() {
-        ConfigurationSection section = SettingsManager.getConfig().getConfigurationSection("Menu-Item");
-        if (section.isString("Type")) {
-            migrateMenuItem(section);
-        }
-        if (!section.isConfigurationSection("item")) {
-            section.createSection("item").set("material", "ENDER_CHEST");
-        }
-        return parseXItemStack(section.getConfigurationSection("item"));
-    }
-
-    public static ItemStack getMenuItem() {
-        if (!SettingsManager.getConfig().getBoolean("Menu-Item.Enabled")) {
-            return null;
-        }
-        return createMenuItem();
-    }
-
     public static ItemStack parseXItemStack(ConfigurationSection section) {
-        Function<String, String> translator = s -> MessageManager.toLegacy(MessageManager.getMiniMessage().deserialize(s));
-        return applyCosmeticMarker(XItemStack.deserialize(section, translator));
+        return applyCosmeticMarker(getItemDeserializer().fromConfig(section).deserialize());
     }
 
     public static ItemStack createSkull(String url, String name) {
         ItemStack head = create(XMaterial.PLAYER_HEAD, name);
-        if (UltraCosmeticsData.get().getServerVersion().isAtLeast(ServerVersion.v1_18)) {
+        if (XReflection.supports(18)) {
             SkullMeta meta = (SkullMeta) head.getItemMeta();
             UUID uuid = UUID.nameUUIDFromBytes(url.getBytes());
             PlayerProfile profile = Bukkit.createPlayerProfile(uuid, uuid.toString().substring(0, 16));
@@ -262,7 +258,8 @@ public class ItemFactory {
         if (!meta.hasAttributeModifiers()) {
             // Add a dummy attribute modifier. If the only attribute modifiers present are the default ones, it won't
             // actually hide them when we ask using ItemFlags.
-            AttributeModifier modifier = createAttributeModifier("itemflags", 0, AttributeModifier.Operation.ADD_NUMBER, EquipmentSlot.HAND);
+            AttributeModifier modifier =
+                    createAttributeModifier("itemflags", 0, AttributeModifier.Operation.ADD_NUMBER, EquipmentSlot.HAND);
             meta.addAttributeModifier(XAttribute.KNOCKBACK_RESISTANCE.get(), modifier);
         }
         item.setItemMeta(meta);
@@ -270,7 +267,9 @@ public class ItemFactory {
 
     public static void setCustomModelData(ItemStack item, int customModelData) {
         ItemMeta meta = item.getItemMeta();
-        if (meta == null) return;
+        if (meta == null) {
+            return;
+        }
         setCustomModelData(meta, customModelData);
         item.setItemMeta(meta);
     }
@@ -281,10 +280,12 @@ public class ItemFactory {
     }
 
     @SuppressWarnings({"UnstableApiUsage", "removal"})
-    public static AttributeModifier createAttributeModifier(String modName, double amount, AttributeModifier.Operation operation, EquipmentSlot slot) {
+    public static AttributeModifier createAttributeModifier(String modName, double amount,
+                                                            AttributeModifier.Operation operation, EquipmentSlot slot) {
         NamespacedKey key = new NamespacedKey(UltraCosmeticsData.get().getPlugin(), modName);
         try {
-            return new AttributeModifier(key, amount, operation, slot == null ? EquipmentSlotGroup.ANY : slot.getGroup());
+            return new AttributeModifier(key, amount, operation,
+                    slot == null ? EquipmentSlotGroup.ANY : slot.getGroup());
         } catch (NoSuchMethodError error) {
             return new AttributeModifier(UUID.randomUUID(), key.toString(), amount, operation, slot);
         }
@@ -297,6 +298,10 @@ public class ItemFactory {
             }
         }
         return false;
+    }
+
+    public static boolean hasTag(ItemStack item, NamespacedKey tag) {
+        return item != null && item.hasItemMeta() && item.getItemMeta().getPersistentDataContainer().has(tag);
     }
 
     private static <T> T randomFromList(List<T> mats) {
@@ -329,20 +334,7 @@ public class ItemFactory {
         return randomFromList(new ArrayList<>(tag.getValues()));
     }
 
-    public static boolean isSimilar(ItemStack a, ItemStack b) {
-        if (a == b) return true;
-        if (a == null || b == null) return false;
-        if (a.getType() != b.getType()) return false;
-        if (a.getItemMeta() instanceof BlockStateMeta aMeta && b.getItemMeta() instanceof BlockStateMeta bMeta) {
-            // Block state meta spontaneously creates "internal" data that causes it to not be equal.
-            // So, we set them to have the same state part and then compare them.
-            // There seems to be some sort of conversion that happens when getting the state,
-            // so just `aMeta.setBlockState(bMeta.getBlockState())` isn't enough, we have to set both.
-            BlockState common = aMeta.getBlockState();
-            aMeta.setBlockState(common);
-            bMeta.setBlockState(common);
-            return aMeta.equals(bMeta);
-        }
-        return a.isSimilar(b);
+    public static XItemStack.Deserializer getItemDeserializer() {
+        return deserializer.copy().modifyItem(null);
     }
 }

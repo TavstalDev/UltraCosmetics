@@ -36,7 +36,8 @@ public class SubCommandHelp extends SubCommand {
 
     public void showHelp(CommandSender sender, int page) {
         List<SubCommand> available = new ArrayList<>();
-        commandManager.getCommands().stream().filter(c -> sender.hasPermission(c.getPermission())).forEach(available::add);
+        commandManager.getCommands().stream().filter(c -> sender.hasPermission(c.getPermission()))
+                .forEach(available::add);
         if (available.isEmpty()) {
             CommandManager.sendNoPermissionMessage(sender);
             return;
@@ -48,7 +49,9 @@ public class SubCommandHelp extends SubCommand {
         int from = 8 * (page - 1);
         int to = 8 * page;
         for (int i = from; i < to; i++) {
-            if (i >= available.size()) break;
+            if (i >= available.size()) {
+                break;
+            }
             SubCommand sub = available.get(i);
             TagResolver.Single usagePlaceholder = Placeholder.component("usage", sub.getUsageComponent());
             TagResolver.Single descriptionPlaceholder = Placeholder.component("description", sub.getDescriptionComponent());
@@ -56,11 +59,6 @@ public class SubCommandHelp extends SubCommand {
         }
     }
 
-    /**
-     * Gets the max amount of pages.
-     *
-     * @return the maximum amount of pages.
-     */
     private int getMaxPages(int commands) {
         int max = 8;
         // test cases:
