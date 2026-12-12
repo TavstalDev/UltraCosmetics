@@ -32,7 +32,7 @@ public class SubCommandUpdate extends SubCommand {
                 return;
             }
         }
-        var versionPlaceholder = Placeholder.unparsed("version", String.valueOf(updateManager.getSpigotVersion()));
+        var versionPlaceholder = Placeholder.unparsed("version", String.valueOf(updateManager.getModrinthVersion()));
         MessageManager.send(sender, "Commands.Update.Update-Available", versionPlaceholder);
        MessageManager.send(sender, "Commands.Update.Requesting");
 

@@ -228,7 +228,7 @@ public abstract class ArmorCosmetic<T extends CosmeticType<?>> extends Cosmetic<
 
     @Override
     public void moveItem(int slot, Player player) {
-        clear();
+        clear(false);
     }
 
     @Override

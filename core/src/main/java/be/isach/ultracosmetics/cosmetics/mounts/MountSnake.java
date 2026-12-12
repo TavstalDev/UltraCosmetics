@@ -75,7 +75,7 @@ public class MountSnake extends Mount {
         Creature before = null;
         for (Creature tailEnt : tail) {
             if (!tailEnt.isValid() || tailEnt.getWorld() != world) {
-                clear();
+                clear(false);
                 return;
             }
             Location loc;
